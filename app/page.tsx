@@ -1,21 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Clock, Flame, History, Loader2, Target, Users } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ApiPanel, type Rec } from "@/components/callsheet/api-panel";
+import { CoinPicker } from "@/components/callsheet/coin-picker";
+import { FngGauge } from "@/components/callsheet/fng-gauge";
+import { Ticker } from "@/components/callsheet/ticker";
 import { REASONS, WINDOWS, crowdFrom, settle, stats, type Call, type Dir, type Reason } from "@/lib/calls";
 import type { ApiRecord, Coin } from "@/lib/cmc";
+import { dur, fmt } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-type Rec = ApiRecord & { label: string; at: number };
 const KEY = "callsheet.calls.v1";
 const LOGKEY = "callsheet.api.v1";
-
-const fmt = (n: number) =>
-  n >= 1 ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : n.toLocaleString("en-US", { maximumFractionDigits: 6 });
-const dur = (ms: number) => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-  if (s >= 60) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  return `${s}s`;
-};
+const WIN_SHORT: Record<number, string> = { 30000: "30s", 300000: "5m", 3600000: "1h", 86400000: "24h" };
 
 async function getJson(url: string) {
   const r = await fetch(url, { cache: "no-store" });
@@ -68,6 +70,7 @@ export default function Home() {
 
   useEffect(() => {
     try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from localStorage
       setCalls(JSON.parse(localStorage.getItem(KEY) ?? "[]"));
       setLog(JSON.parse(localStorage.getItem(LOGKEY) ?? "[]"));
     } catch {}
@@ -90,6 +93,7 @@ export default function Home() {
     localStorage.setItem(LOGKEY, JSON.stringify(log.map((x) => ({ ...x, response: trim(x.response) }))));
   }, [calls, log, loaded]);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- start the 1s clock after mount
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
   // settle due calls against the live price
@@ -131,161 +135,191 @@ export default function Home() {
   const delta = s.hit === null ? null : s.hit - 50;
   const open = calls.filter((c) => !c.result);
   const done = calls.filter((c) => c.result);
-  const cur = log[Math.min(sel, Math.max(log.length - 1, 0))];
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Call<span className="text-emerald-400">Sheet</span></h1>
-          <p className="text-sm text-zinc-400">Log the call. Settle on live prices. Prove you beat the coin flip.</p>
+        <div className="flex items-center gap-3">
+          <div className="grid size-10 place-items-center rounded-xl bg-primary/15 text-primary"><Target className="size-5" aria-hidden /></div>
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Call<span className="text-primary">Sheet</span></h1>
+            <p className="text-sm text-muted-foreground">Log the call. Settle on live prices. Beat the coin flip.</p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-xs">
-          {mode === "sample" && <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-amber-300">{upErr ? "Sample data – CMC unavailable" : "Sample data – no API key"}</span>}
-          {mode === "live" && <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-emerald-300">Live CoinMarketCap data</span>}
-          {fng && <span className="rounded-full border border-zinc-700 px-3 py-1 text-zinc-300">Fear &amp; Greed {fng.value} · {fng.classification}</span>}
+        <div className="flex items-center gap-2">
+          {mode === null && <Badge variant="outline"><Loader2 className="animate-spin" aria-hidden />Connecting to CoinMarketCap</Badge>}
+          {mode === "sample" && <Badge variant="outline" className="border-warn/50 text-warn">{upErr ? "Sample data – CMC unavailable" : "Sample data – no API key"}</Badge>}
+          {mode === "live" && <Badge variant="outline" className="border-primary/50 text-primary"><span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" aria-hidden />Live CoinMarketCap data</Badge>}
         </div>
       </header>
 
-      <section aria-label="Scoreboard" className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 sm:p-8">
-        {delta === null ? (
-          <p className="text-xl font-semibold sm:text-3xl">Make your first call to see if you can beat the coin flip.</p>
-        ) : (
-          <p data-testid="headline" className={"text-2xl font-extrabold leading-tight sm:text-5xl " + (delta > 0 ? "text-emerald-400" : delta < 0 ? "text-rose-400" : "text-zinc-200")}>
-            {delta > 0 ? `You're beating the coin flip by +${delta.toFixed(0)} pts` : delta < 0 ? `The coin flip is beating you by ${Math.abs(delta).toFixed(0)} pts` : "You're level with the coin flip"}
-          </p>
-        )}
-        <div className="mt-5 grid grid-cols-3 gap-3">
-          <Stat label="Hit rate" value={s.hit === null ? "–" : s.hit.toFixed(0) + "%"} sub="coin flip = 50%" />
-          <Stat label="Streak" value={String(s.streak)} sub={s.streak === 1 ? "win in a row" : "wins in a row"} />
-          <Stat label="Settled" value={`${s.wins}/${s.n}`} sub="wins / calls" />
-        </div>
-        {s.hit !== null && (
-          <div className="relative mt-5 h-3 rounded-full bg-zinc-800" aria-hidden>
-            <div className={"h-3 rounded-full " + (s.hit >= 50 ? "bg-emerald-500" : "bg-rose-500")} style={{ width: s.hit + "%" }} />
-            <div className="absolute -top-1 h-5 w-0.5 bg-white" style={{ left: "50%" }} title="50% coin flip" />
-          </div>
-        )}
+      <section aria-label="Scoreboard and market mood" className="mt-5 grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardDescription>Your scoreboard</CardDescription>
+            {delta === null ? (
+              <CardTitle className="text-2xl leading-tight font-semibold sm:text-4xl">Make your first call. <span className="text-muted-foreground">Can you beat a coin flip?</span></CardTitle>
+            ) : (
+              <CardTitle data-testid="headline" className={cn("text-2xl leading-tight font-semibold sm:text-4xl", delta > 0 ? "text-up" : delta < 0 ? "text-down" : "")}>
+                {delta > 0 ? `You're beating the coin flip by +${delta.toFixed(0)} pts` : delta < 0 ? `The coin flip is beating you by ${Math.abs(delta).toFixed(0)} pts` : "You're level with the coin flip"}
+              </CardTitle>
+            )}
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-3 gap-3">
+              <Stat icon={<Target aria-hidden />} label="Hit rate" value={s.hit === null ? "–" : s.hit.toFixed(0) + "%"} sub="coin flip = 50%" />
+              <Stat icon={<Flame aria-hidden />} label="Streak" value={String(s.streak)} sub={s.streak === 1 ? "win in a row" : "wins in a row"} />
+              <Stat icon={<History aria-hidden />} label="Settled" value={`${s.wins}/${s.n}`} sub="wins / calls" />
+            </div>
+            <div className="relative mt-5 h-2.5 rounded-full bg-muted" role="img" aria-label={s.hit === null ? "No settled calls yet" : `Hit rate ${s.hit.toFixed(0)}% against a 50% coin flip`}>
+              {s.hit !== null && <div className={cn("h-full rounded-full transition-[width] duration-500", s.hit >= 50 ? "bg-up" : "bg-down")} style={{ width: s.hit + "%" }} />}
+              <div className="absolute -top-1.5 left-1/2 h-5.5 w-0.5 rounded bg-foreground" />
+              <span className="absolute top-4 left-1/2 -translate-x-1/2 text-[11px] text-muted-foreground">50%</span>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>The crowd right now</CardDescription>
+            <CardTitle>CMC Fear &amp; Greed</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <FngGauge value={fng?.value ?? null} label={fng?.classification} />
+            <p className="mt-2 text-center text-xs text-muted-foreground">{fng ? (crowdFrom(fng.value) === "neutral" ? "Crowd has no call (neutral)" : `Crowd is calling ${crowdFrom(fng.value).toUpperCase()}`) : "Loading…"}</p>
+          </CardContent>
+        </Card>
       </section>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-5">
-        <section aria-label="Make a call" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 lg:col-span-2">
-          <h2 className="text-lg font-semibold">Make a call</h2>
-          <label className="mt-4 block text-sm text-zinc-400" htmlFor="coin">Coin</label>
-          <select id="coin" value={coinId} onChange={(e) => setCoinId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 text-base">
-            {coins.map((c) => <option key={c.id} value={c.id}>{c.symbol} – {c.name}</option>)}
-          </select>
-          {coin && <p className="mt-1 text-xs text-zinc-500">Last price ${fmt(coin.price)} · 24h {coin.change24h.toFixed(2)}%</p>}
+      <div className="mt-4"><Ticker coins={coins} /></div>
 
-          <p className="mt-4 text-sm text-zinc-400">Window</p>
-          <div className="mt-1 grid grid-cols-2 gap-2">
-            {WINDOWS.map((w) => (
-              <button key={w.ms} onClick={() => setWinMs(w.ms)} aria-pressed={winMs === w.ms} className={"rounded-lg border px-3 py-3 text-sm " + (winMs === w.ms ? "border-emerald-400 bg-emerald-500/10 text-emerald-200" : "border-zinc-700 text-zinc-300 hover:bg-zinc-800")}>{w.label}</button>
-            ))}
-          </div>
-
-          <p className="mt-4 text-sm text-zinc-400">Why?</p>
-          <div className="mt-1 flex flex-wrap gap-2">
-            {REASONS.map((r) => (
-              <button key={r} onClick={() => setReason(r)} aria-pressed={reason === r} className={"rounded-full border px-3 py-2 text-sm " + (reason === r ? "border-emerald-400 bg-emerald-500/10 text-emerald-200" : "border-zinc-700 text-zinc-300 hover:bg-zinc-800")}>{r}</button>
-            ))}
-          </div>
-
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <button disabled={busy || !coin} onClick={() => place("up")} className="rounded-xl bg-emerald-500 py-4 text-lg font-bold text-black disabled:opacity-50">▲ UP</button>
-            <button disabled={busy || !coin} onClick={() => place("down")} className="rounded-xl bg-rose-500 py-4 text-lg font-bold text-black disabled:opacity-50">▼ DOWN</button>
-          </div>
-          <p className="mt-2 text-xs text-zinc-500">The live CoinMarketCap price is locked when you tap.</p>
-          {err && <p role="alert" className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2 text-sm text-rose-300">{err}</p>}
-        </section>
-
-        <section aria-label="Calls" className="space-y-6 lg:col-span-3">
-          {open.length > 0 && (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
-              <h2 className="text-lg font-semibold">Open calls</h2>
-              <ul className="mt-3 space-y-2">
-                {open.map((c) => (
-                  <li key={c.id} className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm">
-                    <span><b>{c.symbol}</b> {c.dir === "up" ? "▲" : "▼"} from ${fmt(c.entry)} · {c.reason}</span>
-                    <span className="font-mono text-amber-300">{c.settleAt <= now ? "settling…" : dur(c.settleAt - now)}</span>
-                  </li>
-                ))}
-              </ul>
+      <div className="mt-4 grid gap-4 lg:grid-cols-5">
+        <Card className="h-fit lg:col-span-2" aria-labelledby="make-call">
+          <CardHeader>
+            <CardTitle id="make-call" className="text-lg">Make a call</CardTitle>
+            <CardDescription>The live CoinMarketCap price locks when you tap.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div>
+              <label className="text-sm text-muted-foreground" htmlFor="coin">Coin</label>
+              <div className="mt-1.5"><CoinPicker coins={coins} value={coinId} onChange={setCoinId} /></div>
+              {coin && <p className="num mt-1.5 text-xs text-muted-foreground">Last ${fmt(coin.price)} · 24h <span className={coin.change24h >= 0 ? "text-up" : "text-down"}>{coin.change24h.toFixed(2)}%</span></p>}
             </div>
-          )}
-
-          <div className="grid gap-6 sm:grid-cols-2">
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
-              <h2 className="text-lg font-semibold">Hit rate by reason</h2>
-              <ul className="mt-3 space-y-3">
-                {s.byReason.map((r) => (
-                  <li key={r.reason} className="text-sm">
-                    <div className="flex justify-between"><span>{r.reason}</span><span className="text-zinc-400">{r.hit === null ? "no calls" : `${r.hit.toFixed(0)}% · ${r.n}`}</span></div>
-                    <div className="mt-1 h-2 rounded-full bg-zinc-800"><div className={"h-2 rounded-full " + ((r.hit ?? 0) >= 50 ? "bg-emerald-500" : "bg-rose-500")} style={{ width: (r.hit ?? 0) + "%" }} /></div>
-                  </li>
+            <div>
+              <p id="win-label" className="text-sm text-muted-foreground">Window</p>
+              <ToggleGroup aria-labelledby="win-label" variant="outline" spacing={0} value={[String(winMs)]} onValueChange={(v) => { if (v[0]) setWinMs(Number(v[0])); }} className="mt-1.5 grid w-full grid-cols-4">
+                {WINDOWS.map((w) => (
+                  <ToggleGroupItem key={w.ms} value={String(w.ms)} aria-label={WIN_SHORT[w.ms] + " – " + w.label} className="h-11 data-pressed:bg-primary/15 data-pressed:text-primary">{WIN_SHORT[w.ms]}</ToggleGroupItem>
                 ))}
-              </ul>
+              </ToggleGroup>
+              <p className="mt-1.5 text-xs text-muted-foreground">{WINDOWS.find((w) => w.ms === winMs)?.label}</p>
             </div>
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
-              <h2 className="text-lg font-semibold">You vs the crowd</h2>
-              <p className="mt-1 text-xs text-zinc-500">Crowd = CMC Fear &amp; Greed when you called: Greed (≥55) says up, Fear (≤45) says down.</p>
-              {s.crowd.n === 0 ? <p className="mt-3 text-sm text-zinc-400">Settle a call made in Greed or Fear to compare.</p> : (
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <Stat label="You" value={`${s.crowd.youWins}/${s.crowd.n}`} sub="same calls" />
-                  <Stat label="Crowd" value={`${s.crowd.crowdWins}/${s.crowd.n}`} sub="would have won" />
-                </div>
+            <div>
+              <p id="reason-label" className="text-sm text-muted-foreground">Why?</p>
+              <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-labelledby="reason-label">
+                {REASONS.map((r) => (
+                  <button key={r} onClick={() => setReason(r)} aria-pressed={reason === r}
+                    className={cn("min-h-11 rounded-full border px-4 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50", reason === r ? "border-primary bg-primary/15 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>{r}</button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Button disabled={busy || !coin} onClick={() => place("up")} className="h-14 rounded-xl bg-up text-base font-semibold text-primary-foreground hover:bg-up/85">
+                {busy ? <Loader2 className="animate-spin" aria-hidden /> : <ArrowUp className="size-5" aria-hidden />} UP
+              </Button>
+              <Button disabled={busy || !coin} onClick={() => place("down")} className="h-14 rounded-xl bg-down text-base font-semibold text-primary-foreground hover:bg-down/85">
+                {busy ? <Loader2 className="animate-spin" aria-hidden /> : <ArrowDown className="size-5" aria-hidden />} DOWN
+              </Button>
+            </div>
+            {err && <p role="alert" className="rounded-lg border border-down/40 bg-down/10 p-3 text-sm text-down">Couldn&apos;t reach CoinMarketCap: {err}. Try again in a moment.</p>}
+          </CardContent>
+        </Card>
+
+        <section aria-label="Calls and stats" className="space-y-4 lg:col-span-3">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg"><Clock className="size-4 text-primary" aria-hidden />Open calls {open.length > 0 && <Badge variant="secondary">{open.length}</Badge>}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {open.length === 0 ? <p className="text-sm text-muted-foreground">No open calls. Pick a coin and tap UP or DOWN. The 30s window settles fastest.</p> : (
+                <ul className="space-y-2">
+                  {open.map((c) => {
+                    const pct = Math.min(100, Math.max(0, ((now - c.createdAt) / c.windowMs) * 100));
+                    return (
+                      <li key={c.id} className="rounded-lg border bg-background/60 p-3">
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="flex min-w-0 items-center gap-2">
+                            <DirIcon dir={c.dir} />
+                            <b>{c.symbol}</b>
+                            <span className="num truncate text-muted-foreground">from ${fmt(c.entry)} · {c.reason}</span>
+                          </span>
+                          <span className="num shrink-0 font-mono text-warn">{c.settleAt <= now ? "settling…" : dur(c.settleAt - now)}</span>
+                        </div>
+                        <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted" aria-hidden><div className="h-full bg-warn transition-[width] duration-1000 ease-linear" style={{ width: pct + "%" }} /></div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-              {s.crowd.n > 0 && <p className="mt-3 text-sm font-medium">{s.crowd.youWins > s.crowd.crowdWins ? "You beat the crowd." : s.crowd.youWins < s.crowd.crowdWins ? "The crowd beat you." : "Tied with the crowd."}</p>}
-            </div>
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Card>
+              <CardHeader><CardTitle className="text-lg">Hit rate by reason</CardTitle><CardDescription>Which instinct actually pays?</CardDescription></CardHeader>
+              <CardContent>
+                <ul className="space-y-3">
+                  {s.byReason.map((r) => (
+                    <li key={r.reason} className="text-sm">
+                      <div className="flex justify-between"><span>{r.reason}</span><span className="num text-muted-foreground">{r.hit === null ? "no calls" : `${r.hit.toFixed(0)}% · ${r.n}`}</span></div>
+                      <div className="mt-1.5 h-1.5 rounded-full bg-muted"><div className={cn("h-full rounded-full transition-[width] duration-500", (r.hit ?? 0) >= 50 ? "bg-up" : "bg-down")} style={{ width: (r.hit ?? 0) + "%" }} /></div>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Users className="size-4 text-primary" aria-hidden />You vs the crowd</CardTitle><CardDescription>Crowd = CMC Fear &amp; Greed when you called: Greed (≥55) says up, Fear (≤45) says down.</CardDescription></CardHeader>
+              <CardContent>
+                {s.crowd.n === 0 ? <p className="text-sm text-muted-foreground">Settle a call made in Greed or Fear to compare.</p> : (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Stat label="You" value={`${s.crowd.youWins}/${s.crowd.n}`} sub="same calls" />
+                      <Stat label="Crowd" value={`${s.crowd.crowdWins}/${s.crowd.n}`} sub="would have won" />
+                    </div>
+                    <p className="mt-3 text-sm font-medium">{s.crowd.youWins > s.crowd.crowdWins ? "You beat the crowd." : s.crowd.youWins < s.crowd.crowdWins ? "The crowd beat you." : "Tied with the crowd."}</p>
+                  </>
+                )}
+              </CardContent>
+            </Card>
           </div>
 
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Settled calls</h2>
-              {calls.length === 0 && <button onClick={() => setCalls(demoHistory())} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800">Load sample history</button>}
-            </div>
-            {done.length === 0 ? <p className="mt-3 text-sm text-zinc-400">Nothing settled yet. Try the 30 sec window.</p> : (
-              <ul className="mt-3 divide-y divide-zinc-800">
-                {done.slice(0, 20).map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                    <span><b>{c.symbol}</b> {c.dir === "up" ? "▲" : "▼"} ${fmt(c.entry)} → ${fmt(c.exit!)} <span className="text-zinc-500">· {c.reason}</span></span>
-                    <span className="flex items-center gap-2">
-                      <span className="text-xs text-zinc-500">crowd: {c.crowd === "neutral" ? "no call" : c.crowdWon ? "won" : "lost"}</span>
-                      <span className={"rounded-full px-2 py-0.5 text-xs font-bold " + (c.result === "win" ? "bg-emerald-500/20 text-emerald-300" : c.result === "loss" ? "bg-rose-500/20 text-rose-300" : "bg-zinc-700 text-zinc-300")}>{c.result!.toUpperCase()}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-lg">Settled calls</CardTitle>
+              {calls.length === 0 && <Button variant="outline" className="h-11" onClick={() => setCalls(demoHistory())}>Load sample history</Button>}
+            </CardHeader>
+            <CardContent>
+              {done.length === 0 ? <p className="text-sm text-muted-foreground">Nothing settled yet. Try the 30s window, or load sample history to look around.</p> : (
+                <ul className="divide-y">
+                  {done.slice(0, 20).map((c) => (
+                    <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                      <span className="flex min-w-0 items-center gap-2"><DirIcon dir={c.dir} /><b>{c.symbol}</b><span className="num text-muted-foreground">${fmt(c.entry)} → ${fmt(c.exit!)} · {c.reason}</span></span>
+                      <span className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">crowd {c.crowd === "neutral" ? "had no call" : c.crowdWon ? "won" : "lost"}</span>
+                        <Badge className={cn(c.result === "win" ? "bg-up/15 text-up" : c.result === "loss" ? "bg-down/15 text-down" : "bg-muted text-muted-foreground")}>{c.result!.toUpperCase()}</Badge>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </section>
       </div>
 
-      <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
-        <button onClick={() => setShowApi((v) => !v)} aria-expanded={showApi} className="flex w-full items-center justify-between text-left text-lg font-semibold">
-          Show the API call <span className="text-zinc-400">{showApi ? "–" : "+"}</span>
-        </button>
-        {showApi && (
-          <div className="mt-4" data-testid="api-panel">
-            {!cur ? <p className="text-sm text-zinc-400">No calls yet.</p> : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {log.map((l, i) => (
-                    <button key={l.at + l.label + i} onClick={() => setSel(i)} aria-pressed={sel === i} className={"rounded-full border px-3 py-1 text-xs " + (sel === i ? "border-emerald-400 text-emerald-200" : "border-zinc-700 text-zinc-400")}>{l.label}{i === 0 ? " (latest)" : ""}</button>
-                  ))}
-                </div>
-                {cur.upstreamError && <p role="status" className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">CoinMarketCap answered: {cur.upstreamError}. Showing sample data instead.</p>}
-                <p className="mt-3 text-xs uppercase tracking-wide text-zinc-500">Request {cur.mode === "sample" && !cur.upstreamError && "· SAMPLE DATA, no live request was made"}</p>
-                <pre className="mt-1 overflow-x-auto rounded-lg bg-black p-3 text-xs text-emerald-200">{`${cur.request.method} ${cur.request.url}\n${Object.entries(cur.request.params).map(([k, v]) => `  ?${k}=${v}`).join("\n")}\n${Object.entries(cur.request.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}`}</pre>
-                <p className="mt-3 text-xs uppercase tracking-wide text-zinc-500">Raw JSON response</p>
-                <pre className="mt-1 max-h-72 overflow-auto rounded-lg bg-black p-3 text-xs text-zinc-300">{JSON.stringify(cur.response, null, 2)}</pre>
-              </>
-            )}
-          </div>
-        )}
-      </section>
+      <div className="mt-4"><ApiPanel log={log} open={showApi} onOpenChange={setShowApi} sel={sel} onSel={setSel} /></div>
 
-      <footer className="mt-8 text-center text-xs text-zinc-600">Not financial advice. Calls are stored only in this browser. Prices by CoinMarketCap.</footer>
+      <footer className="mt-8 text-center text-xs text-muted-foreground">Not financial advice. Calls are stored only in this browser. Prices and Fear &amp; Greed by CoinMarketCap.</footer>
     </main>
   );
 }
@@ -295,12 +329,18 @@ function trim(r: unknown) {
   return s.length > 6000 ? { truncated: "response trimmed for local storage" } : r;
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+function DirIcon({ dir }: { dir: Dir }) {
+  return dir === "up"
+    ? <span className="grid size-6 shrink-0 place-items-center rounded-md bg-up/15 text-up"><ArrowUp className="size-3.5" aria-label="up" /></span>
+    : <span className="grid size-6 shrink-0 place-items-center rounded-md bg-down/15 text-down"><ArrowDown className="size-3.5" aria-label="down" /></span>;
+}
+
+function Stat({ label, value, sub, icon }: { label: string; value: string; sub: string; icon?: React.ReactNode }) {
   return (
-    <div className="rounded-xl bg-zinc-950 p-3 sm:p-4">
-      <p className="text-xs text-zinc-500">{label}</p>
-      <p className="mt-1 text-2xl font-bold sm:text-3xl">{value}</p>
-      <p className="text-xs text-zinc-500">{sub}</p>
+    <div className="rounded-xl border bg-background/60 p-3 sm:p-4">
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">{icon}{label}</p>
+      <p className="num mt-1 text-2xl font-semibold sm:text-3xl">{value}</p>
+      <p className="text-xs text-muted-foreground">{sub}</p>
     </div>
   );
 }
