@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- CMC responses are loosely shaped JSON; normalized at the boundary */
 import { NextResponse } from "next/server";
 import { liveOrSample, sampleCoins } from "@/lib/cmc";
 

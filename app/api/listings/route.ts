@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- CMC responses are loosely shaped JSON; normalized at the boundary */
 import { liveOrSample, sampleCoins, type Coin } from "@/lib/cmc";
 
 export async function GET() {

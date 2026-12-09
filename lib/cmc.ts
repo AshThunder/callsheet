@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- CMC responses are loosely shaped JSON; normalized at the boundary */
 // Server-only CoinMarketCap helpers. The API key never leaves the server.
 export const CMC_BASE = "https://pro-api.coinmarketcap.com";
 
@@ -68,8 +69,9 @@ export async function cmc(path: string, params: Record<string, string | number>,
     ...(revalidate > 0 ? { next: { revalidate } } : { cache: "no-store" as const }),
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok || (json?.status?.error_code && json.status.error_code !== 0)) {
-    throw new CmcError(res.status, json?.status?.error_code ?? res.status, json?.status?.error_message ?? "CMC request failed", json);
+  const code = Number(json?.status?.error_code ?? 0); // v3 returns error_code as a string ("0")
+  if (!res.ok || code !== 0) {
+    throw new CmcError(res.status, code || res.status, json?.status?.error_message ?? "CMC request failed", json);
   }
   return {
     mode: "live",
