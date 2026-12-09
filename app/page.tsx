@@ -13,10 +13,10 @@ import { Ticker } from "@/components/callsheet/ticker";
 import { REASONS, WINDOWS, crowdFrom, settle, stats, type Call, type Dir, type Reason } from "@/lib/calls";
 import type { ApiRecord, Coin } from "@/lib/cmc";
 import { dur, fmt } from "@/lib/format";
+import { callStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { SiteHeader } from "@/components/callsheet/site-header";
 
-const KEY = "callsheet.calls.v1";
-const LOGKEY = "callsheet.api.v1";
 const WIN_SHORT: Record<number, string> = { 30000: "30s", 300000: "5m", 3600000: "1h", 86400000: "24h" };
 
 async function getJson(url: string) {
@@ -69,11 +69,9 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    try {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from localStorage
-      setCalls(JSON.parse(localStorage.getItem(KEY) ?? "[]"));
-      setLog(JSON.parse(localStorage.getItem(LOGKEY) ?? "[]"));
-    } catch {}
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from the call store
+    setCalls(callStore.loadCalls());
+    setLog(callStore.loadApiLog());
     setLoaded(true);
     (async () => {
       try {
@@ -89,8 +87,8 @@ export default function Home() {
 
   useEffect(() => {
     if (!loaded) return;
-    localStorage.setItem(KEY, JSON.stringify(calls));
-    localStorage.setItem(LOGKEY, JSON.stringify(log.map((x) => ({ ...x, response: trim(x.response) }))));
+    callStore.saveCalls(calls);
+    callStore.saveApiLog(log);
   }, [calls, log, loaded]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- start the 1s clock after mount
@@ -136,24 +134,22 @@ export default function Home() {
   const open = calls.filter((c) => !c.result);
   const done = calls.filter((c) => c.result);
 
-  return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-primary/15 text-primary"><Target className="size-5" aria-hidden /></div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Call<span className="text-primary">Sheet</span></h1>
-            <p className="text-sm text-muted-foreground">Log the call. Settle on live prices. Beat the coin flip.</p>
-          </div>
-        </div>
+  const status = (
         <div className="flex items-center gap-2">
           {mode === null && <Badge variant="outline"><Loader2 className="animate-spin" aria-hidden />Connecting to CoinMarketCap</Badge>}
           {mode === "sample" && <Badge variant="outline" className="border-warn/50 text-warn">{upErr ? "Sample data – CMC unavailable" : "Sample data – no API key"}</Badge>}
           {mode === "live" && <Badge variant="outline" className="border-primary/50 text-primary"><span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" aria-hidden />Live CoinMarketCap data</Badge>}
         </div>
-      </header>
+  );
 
-      <section aria-label="Scoreboard and market mood" className="mt-5 grid gap-4 lg:grid-cols-3">
+  return (
+    <>
+    <SiteHeader status={status} />
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
+      <div className="mb-1 lg:hidden">{status}</div>
+      <p className="text-sm text-muted-foreground">Log the call. Settle on live prices. Beat the coin flip.</p>
+
+      <section aria-label="Scoreboard and market mood" className="mt-3 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardDescription>Your scoreboard</CardDescription>
@@ -321,12 +317,8 @@ export default function Home() {
 
       <footer className="mt-8 text-center text-xs text-muted-foreground">Not financial advice. Calls are stored only in this browser. Prices and Fear &amp; Greed by CoinMarketCap.</footer>
     </main>
+    </>
   );
-}
-
-function trim(r: unknown) {
-  const s = JSON.stringify(r);
-  return s.length > 6000 ? { truncated: "response trimmed for local storage" } : r;
 }
 
 function DirIcon({ dir }: { dir: Dir }) {
