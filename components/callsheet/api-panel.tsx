@@ -36,11 +36,11 @@ export function ApiPanel({ log, open, onOpenChange, sel, onSel }: { log: Rec[]; 
                 </div>
                 {cur.upstreamError && <p role="status" className="mt-3 rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs text-warn">CoinMarketCap answered: {cur.upstreamError}. Showing sample data instead.</p>}
                 <div className="mt-4 flex items-center gap-2">
-                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Request</p>
+                  <p className="text-sm font-medium text-muted-foreground">Request</p>
                   <Badge variant={cur.mode === "live" ? "default" : "outline"}>{cur.mode === "live" ? "LIVE" : "SAMPLE"}</Badge>
                 </div>
                 <pre className="mt-2 overflow-x-auto rounded-lg border bg-background p-3 font-mono text-xs leading-relaxed text-primary">{`${cur.request.method} ${cur.request.url}\n${Object.entries(cur.request.params).map(([k, v]) => `  ?${k}=${v}`).join("\n")}\n${Object.entries(cur.request.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}`}</pre>
-                <p className="mt-4 text-xs font-medium tracking-wide text-muted-foreground uppercase">Raw JSON response</p>
+                <p className="mt-4 text-sm font-medium text-muted-foreground">Raw JSON response</p>
                 <pre className="mt-2 max-h-80 overflow-auto rounded-lg border bg-background p-3 font-mono text-xs leading-relaxed text-foreground/85">{JSON.stringify(cur.response, null, 2)}</pre>
               </>
             )}
