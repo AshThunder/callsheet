@@ -31,7 +31,7 @@ export function CallRowItem({ c, who }: { c: CallRow; who?: Pick<Profile, "usern
         <b>{c.symbol}</b>
         <span className="num text-muted-foreground">${fmt(c.entry_price)}{c.exit_price != null && <> → ${fmt(c.exit_price)}</>} · {WIN[c.window_ms] ?? ""} · {c.reason}</span>
       </span>
-      <span className="flex items-center gap-2">
+      <span className="ml-auto flex shrink-0 items-center gap-2">
         <span className="text-xs text-muted-foreground">{ago(c.entry_at)}</span>
         <Badge className={cn(open ? "bg-muted text-muted-foreground" : c.result === "win" ? "bg-up/15 text-up" : c.result === "loss" ? "bg-down/15 text-down" : "bg-muted")}>{open ? "OPEN" : c.result!.toUpperCase()}</Badge>
       </span>
