@@ -15,6 +15,9 @@ import type { ApiRecord, Coin } from "@/lib/cmc";
 import { dur, fmt } from "@/lib/format";
 import { callStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/components/social/auth-provider";
+import { ImportBanner } from "@/components/social/import-banner";
+import { loadCloudCalls, markKnown, pushCalls } from "@/lib/supabase/cloud-calls";
 import { SiteHeader } from "@/components/callsheet/site-header";
 
 const WIN_SHORT: Record<number, string> = { 30000: "30s", 300000: "5m", 3600000: "1h", 86400000: "24h" };
@@ -63,6 +66,9 @@ export default function Home() {
   const [sel, setSel] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const settling = useRef(false);
+  const { ready: authReady, user } = useAuth();
+  const [cloud, setCloud] = useState(false);
+  const [localCalls, setLocalCalls] = useState<Call[]>([]);
 
   const addLog = useCallback((label: string, r: ApiRecord) => {
     setLog((l) => [{ mode: r.mode, request: r.request, response: r.response, upstreamError: r.upstreamError, label, at: Date.now() }, ...l].slice(0, 8));
@@ -85,11 +91,42 @@ export default function Home() {
     })();
   }, []);
 
+  // signed in: calls live in Supabase (per-user rows); signed out: callStore (this browser)
+  useEffect(() => {
+    if (!authReady || !loaded) return;
+    let off = false;
+    (async () => {
+      if (user) {
+        try {
+          const remote = await loadCloudCalls(user.id);
+          if (off) return;
+          markKnown(remote);
+          const ids = new Set(remote.map((c) => c.id));
+          setLocalCalls(callStore.loadCalls().filter((c) => !ids.has(c.id) && !c.id.startsWith("demo")));
+          setCalls(remote); setCloud(true);
+        } catch (e) { setErr((e as Error).message); }
+      } else {
+        setCloud(false); setLocalCalls([]);
+        setCalls(callStore.loadCalls());
+      }
+    })();
+    return () => { off = true; };
+  }, [authReady, user, loaded]);
+
+  async function importLocal(ls: Call[]) {
+    if (!user) return;
+    await pushCalls(user.id, ls);
+    callStore.saveCalls([]);
+    const remote = await loadCloudCalls(user.id);
+    markKnown(remote); setCalls(remote); setLocalCalls([]);
+  }
+
   useEffect(() => {
     if (!loaded) return;
-    callStore.saveCalls(calls);
+    if (cloud && user) pushCalls(user.id, calls).catch((e) => setErr((e as Error).message));
+    else if (!user) callStore.saveCalls(calls);
     callStore.saveApiLog(log);
-  }, [calls, log, loaded]);
+  }, [calls, log, loaded, cloud, user]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- start the 1s clock after mount
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
@@ -147,6 +184,8 @@ export default function Home() {
     <SiteHeader status={status} />
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
       <div className="mb-4 lg:hidden">{status}</div>
+      <ImportBanner local={localCalls} onImport={importLocal} />
+
       <section aria-label="Scoreboard and market mood" className="grid gap-8 pb-8 lg:grid-cols-[1fr_17rem] lg:gap-12">
         <div>
           <p className="text-sm text-muted-foreground">Log the call, settle it on live prices, and see whether you beat a coin flip.</p>
@@ -293,7 +332,7 @@ export default function Home() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="text-lg">Settled calls</CardTitle>
-              {calls.length === 0 && <Button variant="outline" className="h-11" onClick={() => setCalls(demoHistory())}>Load sample history</Button>}
+              {calls.length === 0 && !user && <Button variant="outline" className="h-11" onClick={() => setCalls(demoHistory())}>Load sample history</Button>}
             </CardHeader>
             <CardContent>
               {done.length === 0 ? <p className="text-sm text-muted-foreground">Nothing settled yet. Use a 30s window, or load sample history to see how this looks.</p> : (
@@ -316,7 +355,7 @@ export default function Home() {
 
       <div className="mt-4"><ApiPanel log={log} open={showApi} onOpenChange={setShowApi} sel={sel} onSel={setSel} /></div>
 
-      <footer className="mt-8 text-center text-xs text-muted-foreground">Not financial advice. Calls are stored only in this browser. Prices and Fear &amp; Greed by CoinMarketCap.</footer>
+      <footer className="mt-8 text-center text-xs text-muted-foreground">Not financial advice. {user ? "Your calls are saved to your CallSheet account." : "Signed out: calls are stored only in this browser."} Prices and Fear &amp; Greed by CoinMarketCap.</footer>
     </main>
     </>
   );

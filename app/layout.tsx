@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
+import { Suspense } from "react";
 import "./globals.css";
+import { AuthProvider } from "@/components/social/auth-provider";
+import { GlobalHeader } from "@/components/social/global-header";
 
 // Display serif for headlines and key numerals, a plain grotesk for UI text, a mono only for prices and raw JSON.
 const display = Fraunces({ variable: "--font-display", subsets: ["latin"], axes: ["opsz"] });
@@ -16,7 +19,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`dark ${display.variable} ${sans.variable} ${mono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+      <body className="min-h-full flex flex-col font-sans">
+        <AuthProvider>
+          <Suspense fallback={null}><GlobalHeader /></Suspense>
+          {children}
+        </AuthProvider>
+      </body>
     </html>
   );
 }
