@@ -13,6 +13,19 @@ const mono = IBM_Plex_Mono({ variable: "--font-data", subsets: ["latin"], weight
 export const metadata: Metadata = {
   title: "CallSheet – can you beat the coin flip?",
   description: "A daily crypto calls journal. Call UP or DOWN, tag your reason, settle on live CoinMarketCap prices, and see if you beat a 50/50 coin flip.",
+  metadataBase: new URL("https://callsheet-steel.vercel.app"),
+  openGraph: {
+    title: "CallSheet – can you beat the coin flip?",
+    description: "Call crypto UP or DOWN, settle on live CoinMarketCap prices, and see if you beat a 50/50 coin flip. No money at risk.",
+    url: "https://callsheet-steel.vercel.app",
+    siteName: "CallSheet",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CallSheet – can you beat the coin flip?",
+    description: "Call crypto UP or DOWN, settle on live CoinMarketCap prices, and see if you beat a 50/50 coin flip.",
+  },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#10161f" };
 
