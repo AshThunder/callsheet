@@ -12,7 +12,7 @@ Built for the CoinMarketCap API Hackathon (Nov 2026). Calls live only in your br
 4. The scoreboard shows streak, hit rate against the 50% coin-flip baseline ("You're beating the coin flip by +X pts"), hit rate per reason, and **you vs the crowd**: the crowd is the CMC Fear & Greed reading at call time (Greed ≥ 55 says up, Fear ≤ 45 says down, otherwise no call), scored on the same price move.
 5. **Show the API call** opens the real request (endpoint, params, key redacted) and the raw JSON response for every CMC call the app made.
 
-All CMC requests run server-side in Next.js route handlers; the key is read from `CMC_API_KEY` and never reaches the browser. Without a key the app serves clearly labelled sample data (badge: "Sample data – no API key").
+All CMC requests run server-side in Next.js route handlers; the key is read from `CMC_API_KEY` and never reaches the browser. Without a key, or if CMC refuses the key (plan expired 1004, 401/402/403/429), the app serves clearly labelled sample data (badge: "Sample data – no API key" / "Sample data – CMC unavailable") and the API panel shows the upstream error.
 
 ## CoinMarketCap endpoints used
 

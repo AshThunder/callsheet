@@ -49,6 +49,7 @@ export default function Home() {
   const [log, setLog] = useState<Rec[]>([]);
   const [coins, setCoins] = useState<Coin[]>([]);
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
+  const [upErr, setUpErr] = useState<string | null>(null);
   const [fng, setFng] = useState<{ value: number; classification: string } | null>(null);
   const [coinId, setCoinId] = useState(1);
   const [winMs, setWinMs] = useState<number>(WINDOWS[1].ms);
@@ -62,7 +63,7 @@ export default function Home() {
   const settling = useRef(false);
 
   const addLog = useCallback((label: string, r: ApiRecord) => {
-    setLog((l) => [{ mode: r.mode, request: r.request, response: r.response, label, at: Date.now() }, ...l].slice(0, 8));
+    setLog((l) => [{ mode: r.mode, request: r.request, response: r.response, upstreamError: r.upstreamError, label, at: Date.now() }, ...l].slice(0, 8));
   }, []);
 
   useEffect(() => {
@@ -74,7 +75,7 @@ export default function Home() {
     (async () => {
       try {
         const [l, f] = await Promise.all([getJson("/api/listings"), getJson("/api/fear-greed")]);
-        setCoins(l.coins); setMode(l.mode); setFng({ value: f.value, classification: f.classification });
+        setCoins(l.coins); setMode(l.mode); setUpErr(l.upstreamError ?? null); setFng({ value: f.value, classification: f.classification });
         setLog((x) => x.length ? x : [
           { ...f, label: "Fear & Greed", at: Date.now() },
           { ...l, label: "Top coins", at: Date.now() },
@@ -140,7 +141,7 @@ export default function Home() {
           <p className="text-sm text-zinc-400">Log the call. Settle on live prices. Prove you beat the coin flip.</p>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          {mode === "sample" && <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-amber-300">Sample data – no API key</span>}
+          {mode === "sample" && <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-amber-300">{upErr ? "Sample data – CMC unavailable" : "Sample data – no API key"}</span>}
           {mode === "live" && <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-emerald-300">Live CoinMarketCap data</span>}
           {fng && <span className="rounded-full border border-zinc-700 px-3 py-1 text-zinc-300">Fear &amp; Greed {fng.value} · {fng.classification}</span>}
         </div>
@@ -273,7 +274,8 @@ export default function Home() {
                     <button key={l.at + l.label + i} onClick={() => setSel(i)} aria-pressed={sel === i} className={"rounded-full border px-3 py-1 text-xs " + (sel === i ? "border-emerald-400 text-emerald-200" : "border-zinc-700 text-zinc-400")}>{l.label}{i === 0 ? " (latest)" : ""}</button>
                   ))}
                 </div>
-                <p className="mt-3 text-xs uppercase tracking-wide text-zinc-500">Request {cur.mode === "sample" && "· SAMPLE DATA, no live request was made"}</p>
+                {cur.upstreamError && <p role="status" className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">CoinMarketCap answered: {cur.upstreamError}. Showing sample data instead.</p>}
+                <p className="mt-3 text-xs uppercase tracking-wide text-zinc-500">Request {cur.mode === "sample" && !cur.upstreamError && "· SAMPLE DATA, no live request was made"}</p>
                 <pre className="mt-1 overflow-x-auto rounded-lg bg-black p-3 text-xs text-emerald-200">{`${cur.request.method} ${cur.request.url}\n${Object.entries(cur.request.params).map(([k, v]) => `  ?${k}=${v}`).join("\n")}\n${Object.entries(cur.request.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}`}</pre>
                 <p className="mt-3 text-xs uppercase tracking-wide text-zinc-500">Raw JSON response</p>
                 <pre className="mt-1 max-h-72 overflow-auto rounded-lg bg-black p-3 text-xs text-zinc-300">{JSON.stringify(cur.response, null, 2)}</pre>

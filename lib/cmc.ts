@@ -6,6 +6,8 @@ export type ApiRecord = {
   mode: "live" | "sample";
   request: { method: "GET"; url: string; headers: Record<string, string>; params: Record<string, string | number> };
   response: unknown;
+  /** Set when a live key exists but CMC refused (e.g. 1004 plan expired): the data is sample data. */
+  upstreamError?: string;
 };
 
 const SAMPLE: Omit<Coin, "change24h">[] = [
@@ -52,6 +54,10 @@ export function sampleCoins(): Coin[] {
   }));
 }
 
+export class CmcError extends Error {
+  constructor(public httpStatus: number, public code: number, message: string, public body: unknown) { super(message); }
+}
+
 export const hasKey = () => Boolean(process.env.CMC_API_KEY);
 
 export async function cmc(path: string, params: Record<string, string | number>, revalidate: number): Promise<ApiRecord & { json: any }> {
@@ -61,8 +67,10 @@ export async function cmc(path: string, params: Record<string, string | number>,
     headers: { "X-CMC_PRO_API_KEY": process.env.CMC_API_KEY as string, Accept: "application/json" },
     ...(revalidate > 0 ? { next: { revalidate } } : { cache: "no-store" as const }),
   });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json?.status?.error_message ?? `CMC ${res.status}`);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || (json?.status?.error_code && json.status.error_code !== 0)) {
+    throw new CmcError(res.status, json?.status?.error_code ?? res.status, json?.status?.error_message ?? "CMC request failed", json);
+  }
   return {
     mode: "live",
     request: { method: "GET", url: `${CMC_BASE}${path}`, headers: { "X-CMC_PRO_API_KEY": "••••••••(redacted)" }, params },
@@ -71,10 +79,37 @@ export async function cmc(path: string, params: Record<string, string | number>,
   };
 }
 
-export function sampleRecord(path: string, params: Record<string, string | number>, response: unknown): ApiRecord {
+export function sampleRecord(path: string, params: Record<string, string | number>, response: unknown, err?: CmcError): ApiRecord {
   return {
     mode: "sample",
-    request: { method: "GET", url: `${CMC_BASE}${path}`, headers: { "X-CMC_PRO_API_KEY": "(no key set – sample data)" }, params },
+    ...(err ? { upstreamError: `HTTP ${err.httpStatus} · CMC error ${err.code}: ${err.message}` } : {}),
+    request: { method: "GET", url: `${CMC_BASE}${path}`, headers: { "X-CMC_PRO_API_KEY": err ? "••••••••(redacted)" : "(no key set – sample data)" }, params },
     response,
   };
+}
+
+/**
+ * Live CMC call with sample-data fallback. No key, or CMC answering 1004/401/402/403/429 (plan expired,
+ * bad key, payment, rate limit), serves labelled sample data and surfaces the upstream error.
+ */
+export async function liveOrSample(
+  path: string,
+  params: Record<string, string | number>,
+  revalidate: number,
+  normalize: (json: any) => object,
+  sample: () => { response: unknown; extra: object },
+) {
+  const { NextResponse } = await import("next/server");
+  const fallback = (err?: CmcError) => {
+    const s = sample();
+    return NextResponse.json({ ...sampleRecord(path, params, err ? { upstream_error: err.body, ...(s.response as object) } : s.response, err), ...s.extra });
+  };
+  if (!hasKey()) return fallback();
+  try {
+    const { json, ...rec } = await cmc(path, params, revalidate);
+    return NextResponse.json({ ...rec, ...normalize(json) });
+  } catch (e) {
+    if (e instanceof CmcError && (e.code === 1004 || [401, 402, 403, 429].includes(e.httpStatus) || [1001, 1002, 1005, 1006, 1008, 1009, 1010, 1011].includes(e.code))) return fallback(e);
+    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+  }
 }
