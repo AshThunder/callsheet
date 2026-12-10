@@ -68,9 +68,9 @@ export function SignInForm() {
       <CardContent className="space-y-4">
         {!supabaseEnabled ? <p className="text-sm text-muted-foreground">Accounts are not configured on this deployment. You can still use CallSheet in local mode.</p> : (
           <>
-            <form method="post" action="/auth/demo" className="space-y-1.5">
+            <form method="post" action="/auth/demo" className="space-y-1.5" onSubmit={() => setBusy("demo")}>
               <input type="hidden" name="next" value={safeNext} />
-              <Button type="submit" size="lg" className="h-12 w-full text-base" onClick={() => setBusy("demo")} disabled={busy === "demo"}>
+              <Button type="submit" size="lg" className="h-12 w-full text-base">
                 {busy === "demo" ? <Loader2 className="animate-spin" aria-hidden /> : <Play aria-hidden />}Try the demo account
               </Button>
               <p className="text-center text-xs text-muted-foreground">One tap, no email. Opens a pre-filled profile with 10 calls.</p>
